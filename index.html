@@ -311,7 +311,7 @@
 
     <!-- LOBBY UI -->
     <div id="lobby-ui">
-        <div id="settings-btn" onclick="openSettings()">⚙</div>
+        <div id="settings-btn" onclick="openSettings()">⚙️</div>
 
         <div class="lobby-nav">
             <button class="nav-btn active" data-key="nav_home" onclick="switchTab('home')">Início</button>
@@ -419,7 +419,7 @@
         <div class="hud-panel" id="info-panel">
             <h2><span data-key="hud_alive">VIVOS:</span> <span id="alive-count">50</span></h2>
             <div class="hud-stat-row" style="color: #ff3333;">
-                <span>☠</span> <span id="kill-count">0</span>
+                <span>☠️</span> <span id="kill-count">0</span>
             </div>
             <div class="hud-stat-row" style="color: #ffcc00;">
                 <span>🪙</span> <span id="session-coins">0</span>
@@ -446,10 +446,10 @@
         <!-- CONTROLES MOBILE -->
         <div id="mobile-controls">
             <div class="control-group dpad">
-                <div class="dbtn" id="btn-up"><span class="dbtn-label">SUBIR</span>⬆</div>
-                <div class="dbtn" id="btn-left">⬅</div>
-                <div class="dbtn" id="btn-right">➡</div>
-                <div class="dbtn" id="btn-down"><span class="dbtn-label">DESCER</span>⬇</div>
+                <div class="dbtn" id="btn-up"><span class="dbtn-label">SUBIR</span>⬆️</div>
+                <div class="dbtn" id="btn-left">⬅️</div>
+                <div class="dbtn" id="btn-right">➡️</div>
+                <div class="dbtn" id="btn-down"><span class="dbtn-label">DESCER</span>⬇️</div>
             </div>
             <div class="control-group actions">
                 <div class="abtn" id="btn-ability">⚡</div>
@@ -1237,4 +1237,997 @@
 
                 this.velocity.y -= 20 * dt;
                 
-    
+                const diveFactor = -Math.sin(this.rotation.x);
+                let baseSpeed = this.stats.speed * 40;
+                if (keys.w) baseSpeed *= 1.5;
+                if (keys.s) baseSpeed *= 0.5;
+
+                // LOGICA DE DESCIDA (CORREÇÃO DO BUG)
+                // Se apertar "Descer", força o pitch para baixo e acelera
+                if (keys.mobileDown) {
+                    // Força olhar para baixo
+                    this.pitch = THREE.MathUtils.lerp(this.pitch, 1.2, 5 * dt);
+                    // Aumenta velocidade (mergulho)
+                    baseSpeed *= 1.5;
+                }
+
+                if ((keys.space || keys.mobileUp) && this.stats.mana > 0 && this.position.y < MAX_FLIGHT_HEIGHT) {
+                    this.velocity.y += 50 * dt; 
+                    baseSpeed += 10;
+                    this.stats.mana -= 10 * dt;
+                    this.flapTimer += dt * 15;
+                } else {
+                    this.stats.mana = Math.min(this.maxMana, this.stats.mana + 5 * dt);
+                    this.flapTimer += dt * (2 + (baseSpeed/20));
+                    const lift = Math.sqrt(this.velocity.x**2 + this.velocity.z**2) * 0.5 * (1 - Math.sin(this.rotation.x));
+                    this.velocity.y += lift * dt;
+                }
+
+                const forward = new THREE.Vector3(0, 0, 1).applyEuler(this.rotation);
+                const acceleration = baseSpeed + (diveFactor * 40);
+                this.velocity.multiplyScalar(0.98); 
+                const desiredVel = forward.multiplyScalar(acceleration);
+                this.velocity.lerp(desiredVel, 2 * dt);
+
+                const nextPos = this.position.clone().addScaledVector(this.velocity, dt);
+                
+                if (world && world.checkCollision(nextPos, 2)) {
+                    this.velocity.set(0, 0, 0); 
+                    const bounce = new THREE.Vector3(0,0,-5).applyEuler(this.rotation);
+                    this.position.add(bounce.multiplyScalar(dt));
+                } else {
+                    this.position.copy(nextPos);
+                }
+
+                if (world) {
+                    const terrainH = world.getTerrainHeight(this.position.x, this.position.z);
+                    const safeH = terrainH + 5; 
+                    if(this.position.y < safeH) {
+                        this.position.y = safeH;
+                        this.velocity.y = Math.max(0, this.velocity.y);
+                    }
+                } else if(this.position.y < 5) {
+                    this.position.y = 5;
+                    this.velocity.y = Math.max(0, this.velocity.y);
+                }
+
+                const warning = document.getElementById('altitude-warning');
+                if(this.position.y > MAX_FLIGHT_HEIGHT) {
+                    this.position.y = MAX_FLIGHT_HEIGHT;
+                    this.velocity.y = Math.min(0, this.velocity.y);
+                    warning.style.display = 'block';
+                } else {
+                    warning.style.display = 'none';
+                }
+
+                const camOffset = new THREE.Vector3(0, 0, -12);
+                camOffset.applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+                const targetCamPos = this.position.clone().add(new THREE.Vector3(0, 4, 0)).add(camOffset);
+                camera.position.lerp(targetCamPos, 0.2);
+                camera.lookAt(this.position.clone().add(new THREE.Vector3(0, 0, 10).applyEuler(this.rotation)));
+
+                const flap = Math.sin(this.flapTimer);
+                this.wings[0].rotation.z = flap * 0.5 + 0.2;
+                this.wings[1].rotation.z = -flap * 0.5 - 0.2;
+
+                this.checkNests(dt);
+                const distToCenter = new THREE.Vector2(this.position.x, this.position.z).length();
+                if(distToCenter > world.stormRadius) this.takeDamage(10 * dt);
+
+                updateHUD();
+            }
+        }
+
+        class BotAI extends Entity {
+            constructor(type) {
+                super(type, false, 'default');
+                this.state = 'WANDER';
+                this.targetPoint = new THREE.Vector3();
+                this.attackCooldown = 0;
+                this.changeTarget();
+            }
+
+            changeTarget() {
+                const r = world.stormRadius * 0.9;
+                const a = Math.random() * 6.28;
+                this.targetPoint.set(Math.cos(a)*r, 10 + Math.random() * (MAX_FLIGHT_HEIGHT - 20), Math.sin(a)*r);
+            }
+
+            update(dt) {
+                if(this.dead) return;
+                this.attackCooldown -= dt;
+                if(this.abilityTimer > 0) this.abilityTimer -= dt;
+
+                let closest = null;
+                let minDst = Infinity;
+
+                if (player && !player.dead && !player.isStealthed) {
+                    const d = this.position.distanceTo(player.position);
+                    if (d < minDst) { minDst = d; closest = player; }
+                }
+
+                for (let b of bots) {
+                    if (b === this || b.dead || b.isStealthed) continue;
+                    const d = this.position.distanceTo(b.position);
+                    if (d < minDst) { minDst = d; closest = b; }
+                }
+
+                let targetPos = this.targetPoint;
+                let speedMult = 20;
+
+                if (closest && minDst < 200) { 
+                    targetPos = closest.position.clone();
+                    
+                    if (minDst < 120 && this.attackCooldown <= 0) {
+                        const lookDir = new THREE.Vector3().subVectors(closest.position, this.position).normalize();
+                        const myDir = new THREE.Vector3(0,0,1).applyEuler(this.rotation);
+                        
+                        if (lookDir.dot(myDir) > 0.7) { 
+                            const aimDir = new THREE.Vector3().subVectors(closest.position, this.position).normalize();
+                            const inaccuracy = 0.8; 
+                            aimDir.x += (Math.random() - 0.5) * inaccuracy;
+                            aimDir.y += (Math.random() - 0.5) * inaccuracy;
+                            aimDir.z += (Math.random() - 0.5) * inaccuracy;
+                            this.fire(aimDir);
+                            this.attackCooldown = 1.5 + Math.random() * 2.0; 
+                        }
+                    }
+
+                    if (minDst < 80 && this.abilityTimer <= 0) {
+                        if (Math.random() > 0.5) this.triggerAbility();
+                    }
+                } else {
+                    const distToPoint = new THREE.Vector2(this.position.x - this.targetPoint.x, this.position.z - this.targetPoint.z).length();
+                    if(distToPoint < 30 || Math.random() < 0.005) this.changeTarget();
+                }
+
+                const toTarget = new THREE.Vector3().subVectors(targetPos, this.position);
+                const targetYaw = Math.atan2(toTarget.x, toTarget.z);
+                let yawDiff = targetYaw - this.rotation.y;
+                while(yawDiff > Math.PI) yawDiff -= Math.PI*2;
+                while(yawDiff < -Math.PI) yawDiff += Math.PI*2;
+                this.rotation.y += yawDiff * 2.5 * dt;
+
+                const hDiff = targetPos.y - this.position.y;
+                let targetPitch = THREE.MathUtils.clamp(hDiff * 0.05, -0.6, 0.6);
+                this.rotation.x = THREE.MathUtils.lerp(this.rotation.x, targetPitch, 3 * dt);
+                this.rotation.z = THREE.MathUtils.lerp(this.rotation.z, -yawDiff * 0.5, 3 * dt);
+
+                const forward = new THREE.Vector3(0,0,1).applyEuler(this.rotation);
+                const nextPos = this.position.clone().addScaledVector(forward, this.stats.speed * speedMult * dt);
+                
+                if (world && world.checkCollision(nextPos, 4)) {
+                    this.velocity.set(0,0,0);
+                    this.changeTarget(); 
+                } else {
+                    this.position.copy(nextPos);
+                }
+
+                if (world) {
+                    const terrainH = world.getTerrainHeight(this.position.x, this.position.z);
+                    const safeH = terrainH + 8; 
+                    if (this.position.y < safeH) {
+                        this.position.y = safeH;
+                        this.rotation.x = Math.max(0.2, this.rotation.x); 
+                        this.targetPoint.y = Math.max(this.targetPoint.y, safeH + 20); 
+                    }
+                }
+
+                if (this.position.y > MAX_FLIGHT_HEIGHT) {
+                    this.position.y = MAX_FLIGHT_HEIGHT;
+                    this.rotation.x = Math.min(0, this.rotation.x);
+                    this.targetPoint.y = Math.min(this.targetPoint.y, MAX_FLIGHT_HEIGHT - 10);
+                }
+
+                if (this.position.length() > world.stormRadius) this.targetPoint.set(0, 40, 0);
+
+                this.mesh.position.copy(this.position);
+                this.mesh.rotation.copy(this.rotation);
+                this.wings[0].rotation.z = Math.sin(clock.elapsedTime * 10) * 0.5;
+                this.wings[1].rotation.z = -Math.sin(clock.elapsedTime * 10) * 0.5;
+
+                const distToCenter = new THREE.Vector2(this.position.x, this.position.z).length();
+                if(distToCenter > world.stormRadius) {
+                    this.takeDamage(15 * dt); 
+                }
+
+                this.checkNests(dt);
+            }
+        }
+
+        function showArenaNotif(msg) {
+            const el = document.getElementById('arena-notification');
+            el.innerText = msg;
+            el.style.opacity = 1;
+            el.style.animation = 'pop 0.5s ease-out';
+            setTimeout(() => { el.style.opacity = 0; el.style.animation = ''; }, 2000);
+        }
+
+        function updateProjectiles(dt) {
+            const HIT_RADIUS_PLAYER = 4.5;
+            for(let i = projectiles.length-1; i>=0; i--) {
+                const p = projectiles[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.dir, 220 * dt); 
+
+                const terrainH = world.getTerrainHeight(p.mesh.position.x, p.mesh.position.z);
+                if (p.mesh.position.y < terrainH) {
+                    scene.remove(p.mesh);
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+                
+                if (world.checkCollision(p.mesh.position, 1)) {
+                    scene.remove(p.mesh);
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+
+                if(p.owner !== player && !player.dead && p.mesh.position.distanceTo(player.position) < HIT_RADIUS_PLAYER) {
+                    player.takeDamage(p.damage);
+                    scene.remove(p.mesh);
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+
+                let hit = false;
+                for(let b of bots) {
+                    if(b.dead) continue;
+                    if(p.owner !== b && p.mesh.position.distanceTo(b.position) < HIT_RADIUS_PLAYER) {
+                        b.takeDamage(p.damage);
+                        b.lastHitter = p.owner;
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit || p.life <= 0) {
+                    scene.remove(p.mesh);
+                    projectiles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateHUD() {
+            if(!player) return;
+            document.getElementById('hp-val').innerText = Math.floor(player.stats.hp);
+            document.getElementById('hp-bar').style.width = Math.max(0, (player.stats.hp / player.maxHp)*100) + '%';
+            document.getElementById('mana-val').innerText = Math.floor(player.stats.mana);
+            document.getElementById('mana-bar').style.width = Math.max(0, (player.stats.mana / player.maxMana)*100) + '%';
+            
+            const abBox = document.getElementById('ability-cooldown');
+            if (player.abilityTimer > 0) {
+                abBox.innerText = Math.ceil(player.abilityTimer) + "s";
+                abBox.style.color = "#888";
+            } else {
+                abBox.innerText = t('hud_ready');
+                abBox.style.color = "#0f0";
+            }
+        }
+
+        function updateAliveCount() {
+            const count = bots.filter(b => !b.dead).length + (player.dead ? 0 : 1);
+            document.getElementById('alive-count').innerText = count;
+            
+            if (currentGameMode === 'arena' && !player.dead) {
+                if (count <= 25 && !arenaSessionStats.rankTop25) {
+                    arenaSessionStats.rankTop25 = true;
+                    arenaSessionStats.placementPoints += 60;
+                    showArenaNotif("TOP 25! +60 PTS");
+                }
+                if (count <= 10 && !arenaSessionStats.rankTop10) {
+                    arenaSessionStats.rankTop10 = true;
+                    arenaSessionStats.placementPoints += 30;
+                    showArenaNotif("TOP 10! +30 PTS");
+                }
+            }
+
+            if(count === 1 && !player.dead) endGame(true);
+        }
+
+        function endGame(victory) {
+            gameState = 'GAMEOVER';
+            document.exitPointerLock();
+            document.getElementById('game-ui').style.display = 'none';
+            document.getElementById('mobile-controls').style.display = 'none'; 
+            document.getElementById('touch-look-zone').style.display = 'none';
+            const scr = document.getElementById('game-over-screen');
+            scr.style.display = 'flex';
+            
+            if(victory && currentGameMode === 'casual') sessionCoins += 100;
+            
+            if(currentGameMode === 'arena') {
+                if(victory) arenaSessionStats.placementPoints += 100;
+                
+                const killPts = arenaSessionStats.kills * 20;
+                const totalPts = killPts + arenaSessionStats.placementPoints - arenaSessionStats.farePaid;
+                
+                playerData.arenaPoints += totalPts;
+                if(playerData.arenaPoints < 0) playerData.arenaPoints = 0;
+
+                document.getElementById('arena-results-box').style.display = 'block';
+                document.getElementById('res-bus').innerText = "-" + arenaSessionStats.farePaid;
+                document.getElementById('res-kills').innerText = "+" + killPts;
+                document.getElementById('res-place').innerText = "+" + arenaSessionStats.placementPoints;
+                document.getElementById('res-total').innerText = (totalPts >= 0 ? "+" : "") + totalPts;
+                
+                calculateDivision();
+            } else {
+                document.getElementById('arena-results-box').style.display = 'none';
+            }
+
+            if (playerData) {
+                playerData.coins += sessionCoins;
+                playerData.bpExp += 20; 
+                if (playerData.bpExp >= 100) {
+                    playerData.bpExp = 0;
+                    playerData.bpLevel++;
+                }
+                
+                if (playerData.bpLevel >= 1 && !playerData.unlockedBirds.includes('zanholo')) {
+                    playerData.unlockedBirds.push('zanholo');
+                    if(!playerData.birdUpgrades['zanholo']) 
+                        playerData.birdUpgrades['zanholo'] = { level: 1, hp: 0, mana: 0, speed: 0 };
+                }
+                
+                saveGame();
+            }
+
+            document.getElementById('earned-coins').innerText = sessionCoins;
+            document.getElementById('go-title').innerText = victory ? t('go_title_win') : t('go_title_lose');
+            document.getElementById('go-title').style.color = victory ? "#00ffcc" : "#ff3333";
+            document.getElementById('go-msg').innerText = victory ? t('go_msg_win') : t('go_msg_lose');
+        }
+
+        window.returnToLobby = function() {
+            gameState = 'LOBBY';
+            document.getElementById('game-over-screen').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'none';
+            document.getElementById('mobile-controls').style.display = 'none';
+            document.getElementById('touch-look-zone').style.display = 'none';
+            document.getElementById('lobby-ui').style.display = 'flex';
+            initLobby();
+        };
+
+        let lobbyBird;
+        let lobbyParticles;
+        let targetCamZ = 6;
+        let targetCamY = 1;
+
+        window.openSettings = function() {
+            document.getElementById('settings-modal').style.display = 'flex';
+        };
+
+        window.closeSettings = function() {
+            document.getElementById('settings-modal').style.display = 'none';
+        };
+
+        window.setLanguage = function(lang) {
+            playerData.language = lang;
+            saveGame();
+            updateLanguageUI();
+        };
+
+        function updateLanguageUI() {
+            const lang = playerData.language;
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('lang-' + lang).classList.add('active');
+
+            document.querySelectorAll('[data-key]').forEach(el => {
+                const k = el.getAttribute('data-key');
+                if (TEXTS[lang][k]) el.innerText = TEXTS[lang][k];
+            });
+
+            if(document.getElementById('page-locker').classList.contains('active')) renderLocker();
+            if(document.getElementById('page-upgrade').classList.contains('active')) renderUpgradePage();
+            if(document.getElementById('page-pass').classList.contains('active')) renderPass();
+            updateLobbyBird(); 
+        }
+
+        window.switchTab = function(tab) {
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.page-container').forEach(p => p.classList.remove('active'));
+            
+            const btns = document.querySelectorAll('.nav-btn');
+            if(tab === 'home') btns[0].classList.add('active');
+            else if(tab === 'locker') btns[1].classList.add('active');
+            else if(tab === 'upgrade') btns[2].classList.add('active');
+            else if(tab === 'pass') btns[3].classList.add('active');
+
+            document.getElementById('page-'+tab).classList.add('active');
+
+            if(tab === 'locker' || tab === 'pass' || tab === 'upgrade') {
+                targetCamZ = 4; targetCamY = 0.5;
+            } else {
+                targetCamZ = 6; targetCamY = 1;
+            }
+
+            if(tab === 'pass') renderPass();
+            else if (tab === 'locker') renderLocker();
+            else if (tab === 'upgrade') renderUpgradePage();
+
+            if (tab === 'home') {
+                const hasBird = playerData.unlockedBirds.includes(selectedBirdKey);
+                const hasSkin = playerData.unlockedSkins.includes(selectedSkinKey);
+                
+                if (!hasBird || !hasSkin) {
+                    if (!hasBird) selectedBirdKey = playerData.unlockedBirds[0];
+                    selectedSkinKey = 'default'; 
+                    updateLobbyBird();
+                }
+                updateLobbyBird(); 
+            }
+        }
+
+        window.setGameMode = function(mode, el) {
+            currentGameMode = mode;
+            document.querySelectorAll('.mode-option').forEach(e => e.classList.remove('active'));
+            el.classList.add('active');
+            
+            const info = document.getElementById('arena-details');
+            if(mode === 'arena') {
+                info.style.display = 'block';
+                calculateDivision(); 
+            } else {
+                info.style.display = 'none';
+            }
+        }
+
+        function calculateDivision() {
+            let divIdx = 0;
+            for(let i=0; i<ARENA_DIVISIONS.length; i++) {
+                if(playerData.arenaPoints >= ARENA_DIVISIONS[i].min) {
+                    divIdx = i;
+                }
+            }
+            currentDivision = divIdx;
+            const divData = ARENA_DIVISIONS[divIdx];
+            let divNameBase = divData.id.split(' ')[0]; 
+            let divRoman = divData.id.split(' ')[1]; 
+            
+            let translatedName = divNameBase;
+            if(divNameBase === 'ABERTA') translatedName = t('div_open');
+            else if(divNameBase === 'COMPETIDOR') translatedName = t('div_contender');
+            else if(divNameBase === 'CAMPEÃO') translatedName = t('div_champ');
+
+            document.getElementById('arena-division').innerText = translatedName + " " + divRoman;
+            document.getElementById('bus-fare').innerText = divData.fare;
+            document.getElementById('arena-points-display').innerText = playerData.arenaPoints;
+        }
+
+        window.updateBirdRotation = function(val) {
+            if(lobbyBird) lobbyBird.rotation.y = parseFloat(val);
+        }
+
+        window.previewReward = function(type, id) {
+            if(type === 'bird') {
+                selectedBirdKey = id;
+                selectedSkinKey = 'default';
+            } else if (type === 'skin') {
+                selectedSkinKey = id;
+            }
+            updateLobbyBird();
+        }
+
+        function renderPass() {
+            const track = document.getElementById('pass-track-list');
+            track.innerHTML = '';
+            
+            for(let i=1; i<=10; i++) {
+                const claimed = i < playerData.bpLevel;
+                const locked = i > playerData.bpLevel;
+                const current = i === playerData.bpLevel;
+                const reward = PASS_REWARDS[i];
+
+                const tier = document.createElement('div');
+                tier.className = `pass-tier ${claimed ? 'claimed' : ''} ${locked ? 'locked' : ''}`;
+                
+                let icon = '❓';
+                if(reward.type === 'coin') icon = '💰';
+                else if(reward.type === 'skin') icon = '🎨';
+                else if(reward.type === 'bird') icon = '🦜';
+
+                tier.innerHTML = `
+                    <div class="tier-num">${i}</div>
+                    <div class="tier-reward">${icon}</div>
+                    <div class="tier-label">${t(reward.labelKey) || reward.id}</div>
+                    ${current ? `<div style="margin-top:auto; font-size:10px; color:#0f0">${t('pass_current')}</div>` : ''}
+                `;
+                
+                if(reward.type === 'bird' || reward.type === 'skin') {
+                    tier.onclick = () => previewReward(reward.type, reward.id);
+                }
+
+                track.appendChild(tier);
+            }
+            document.getElementById('bp-level').innerText = playerData.bpLevel;
+        }
+
+        function renderLocker() {
+            const listB = document.getElementById('locker-bird-list');
+            listB.innerHTML = '';
+            
+            for(let key in BIRD_STATS) {
+                const b = BIRD_STATS[key];
+                const unlocked = playerData.unlockedBirds.includes(key);
+                
+                const div = document.createElement('div');
+                div.className = 'bird-card' + (key === selectedBirdKey ? ' active' : '') + (!unlocked ? ' locked' : '');
+                
+                let buttonHtml = '';
+                if (!unlocked) {
+                    if (key === 'zanholo') {
+                        buttonHtml = `<span style="font-size:10px;color:#ffcc00">${t('btn_pass_in')}</span>`;
+                    } else {
+                        buttonHtml = `<button class="price-btn" onclick="buyBird('${key}', ${b.price})">💰 ${b.price}</button>`;
+                    }
+                } else {
+                    buttonHtml = `<span style="font-size:10px;color:#0f0">${t('btn_owned')}</span>`;
+                }
+
+                div.innerHTML = `
+                    <div>
+                        <div style="font-weight:bold; font-size:16px">${t(b.nameKey)}</div>
+                        ${buttonHtml}
+                    </div>
+                    <div class="bird-icon" style="background:${'#'+b.baseColor.toString(16)}">${key[0].toUpperCase()}</div>
+                `;
+                div.onclick = (e) => { 
+                    if(e.target.tagName !== 'BUTTON') {
+                        selectedBirdKey = key;
+                        renderLocker();
+                        updateLobbyBird();
+                    }
+                };
+                listB.appendChild(div);
+            }
+
+            const listS = document.getElementById('locker-skin-list');
+            listS.innerHTML = '';
+
+            for(let key in SKINS) {
+                const s = SKINS[key];
+                const unlocked = playerData.unlockedSkins.includes(key);
+
+                const div = document.createElement('div');
+                div.className = 'skin-card' + (key === selectedSkinKey ? ' active' : '') + (!unlocked ? ' locked' : '');
+                div.innerHTML = `
+                    <div>
+                        <div style="font-weight:bold; font-size:16px">${t(s.nameKey)}</div>
+                        ${!unlocked ? `<button class="price-btn" onclick="buySkin('${key}', ${s.price})">💰 ${s.price}</button>` : `<span style="font-size:10px;color:#0f0">${t('btn_owned')}</span>`}
+                    </div>
+                    <div class="bird-icon" style="background:${s.color ? '#'+s.color.toString(16) : '#fff'}"></div>
+                `;
+                div.onclick = (e) => { 
+                    if(e.target.tagName !== 'BUTTON') {
+                        selectedSkinKey = key;
+                        renderLocker();
+                        updateLobbyBird();
+                    }
+                };
+                listS.appendChild(div);
+            }
+
+            const statsPanel = document.getElementById('skin-stats-panel');
+            const s = BIRD_STATS[selectedBirdKey];
+            statsPanel.innerHTML = `
+                <div style="font-size:12px; color:#aaa">${t('sel_class')}</div>
+                <h3 style="margin:0 0 10px 0; color:${'#'+s.baseColor.toString(16)}">${t(s.nameKey)}</h3>
+                <p style="font-size:12px; color:#ccc">${t(s.descKey)}</p>
+                <div style="margin-top:5px;">HABILIDADE: <b style="color:#ffcc00">${t(s.abilKey)}</b></div>
+            `;
+        }
+
+        function renderUpgradePage() {
+            const list = document.getElementById('upgrade-bird-list');
+            list.innerHTML = '';
+
+            for(let key of playerData.unlockedBirds) {
+                const b = BIRD_STATS[key];
+                const div = document.createElement('div');
+                div.className = 'bird-card' + (key === selectedBirdKey ? ' active' : '');
+                div.innerHTML = `
+                    <div style="font-weight:bold; font-size:16px">${t(b.nameKey)}</div>
+                    <div class="bird-icon" style="background:${'#'+b.baseColor.toString(16)}">${key[0].toUpperCase()}</div>
+                `;
+                div.onclick = () => {
+                    selectedBirdKey = key;
+                    renderUpgradePage();
+                    updateLobbyBird();
+                };
+                list.appendChild(div);
+            }
+
+            const panel = document.getElementById('upgrade-panel-content');
+            const progress = playerData.birdUpgrades[selectedBirdKey] || { level: 1, hp: 0, mana: 0, speed: 0 };
+            
+            const costLevel = progress.level * 500;
+            const costHp = (progress.hp + 1) * 100;
+            const costMana = (progress.mana + 1) * 100;
+            const costSpeed = (progress.speed + 1) * 150;
+
+            panel.innerHTML = `
+                <div class="level-badge">${t('level_badge')} ${progress.level}</div>
+                
+                <div style="text-align:center; margin-bottom:20px;">
+                    <button class="upgrade-btn" style="width:100%; padding:10px; background:#ffcc00; color:black" 
+                        onclick="buyLevelUp('${selectedBirdKey}')" ${playerData.coins < costLevel ? 'disabled' : ''}>
+                        ${t('btn_level_up')} (💰${costLevel})
+                    </button>
+                    <div style="font-size:10px; color:#aaa; margin-top:5px">${t('dmg_bonus')}</div>
+                </div>
+
+                <div class="upgrade-row">
+                    <div class="upgrade-info">
+                        <div class="upgrade-name">${t('stat_hp')}</div>
+                        <div class="upgrade-level">Lv ${progress.hp}</div>
+                    </div>
+                    <button class="upgrade-btn" onclick="buyStatUpgrade('${selectedBirdKey}', 'hp')" ${playerData.coins < costHp ? 'disabled' : ''}>
+                        + 💰${costHp}
+                    </button>
+                </div>
+
+                <div class="upgrade-row">
+                    <div class="upgrade-info">
+                        <div class="upgrade-name">${t('stat_mana')}</div>
+                        <div class="upgrade-level">Lv ${progress.mana}</div>
+                    </div>
+                    <button class="upgrade-btn" onclick="buyStatUpgrade('${selectedBirdKey}', 'mana')" ${playerData.coins < costMana ? 'disabled' : ''}>
+                        + 💰${costMana}
+                    </button>
+                </div>
+
+                <div class="upgrade-row">
+                    <div class="upgrade-info">
+                        <div class="upgrade-name">${t('stat_speed')}</div>
+                        <div class="upgrade-level">Lv ${progress.speed}</div>
+                    </div>
+                    <button class="upgrade-btn" onclick="buyStatUpgrade('${selectedBirdKey}', 'speed')" ${playerData.coins < costSpeed ? 'disabled' : ''}>
+                        + 💰${costSpeed}
+                    </button>
+                </div>
+            `;
+        }
+
+        window.buyLevelUp = (birdKey) => {
+            const progress = playerData.birdUpgrades[birdKey];
+            const cost = progress.level * 500;
+            if(playerData.coins >= cost) {
+                playerData.coins -= cost;
+                progress.level++;
+                saveGame();
+                renderUpgradePage();
+                document.getElementById('player-coins').innerText = playerData.coins;
+            }
+        };
+
+        window.buyStatUpgrade = (birdKey, statType) => {
+            const progress = playerData.birdUpgrades[birdKey];
+            let cost = 0;
+            if(statType === 'hp') cost = (progress.hp + 1) * 100;
+            else if(statType === 'mana') cost = (progress.mana + 1) * 100;
+            else if(statType === 'speed') cost = (progress.speed + 1) * 150;
+
+            if(playerData.coins >= cost) {
+                playerData.coins -= cost;
+                progress[statType]++;
+                saveGame();
+                renderUpgradePage();
+                document.getElementById('player-coins').innerText = playerData.coins;
+            }
+        };
+
+        window.buyBird = (key, price) => {
+            if(playerData.coins >= price) {
+                playerData.coins -= price;
+                playerData.unlockedBirds.push(key);
+                playerData.birdUpgrades[key] = { level: 1, hp: 0, mana: 0, speed: 0 };
+                saveGame();
+                renderLocker();
+                updateLobbyBird();
+                document.getElementById('player-coins').innerText = playerData.coins;
+            }
+        }
+
+        window.buySkin = (key, price) => {
+            if(playerData.coins >= price) {
+                playerData.coins -= price;
+                playerData.unlockedSkins.push(key);
+                saveGame();
+                renderLocker();
+                document.getElementById('player-coins').innerText = playerData.coins;
+            }
+        }
+
+        function initLobby() {
+            scene.background = new THREE.Color(0x0f0f1a);
+            scene.fog = new THREE.FogExp2(0x0f0f1a, 0.02);
+            scene.clear();
+            
+            const ambient = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambient);
+            const keyLight = new THREE.SpotLight(0xffeebb, 50);
+            keyLight.position.set(5, 8, 5);
+            keyLight.castShadow = true;
+            scene.add(keyLight);
+            const rimLight = new THREE.SpotLight(0x00ccff, 30);
+            rimLight.position.set(-5, 5, -5);
+            scene.add(rimLight);
+            const fillLight = new THREE.PointLight(0xaa00ff, 10);
+            fillLight.position.set(0, -2, 3);
+            scene.add(fillLight);
+
+            const pedestalGeo = new THREE.CylinderGeometry(2.5, 2.8, 0.5, 64);
+            const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2, metalness: 0.8 });
+            const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
+            pedestal.position.y = -2;
+            pedestal.receiveShadow = true;
+            scene.add(pedestal);
+
+            const ringGeo = new THREE.TorusGeometry(2.6, 0.05, 16, 100);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0x00ccff });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = -1.8;
+            scene.add(ring);
+
+            const particleGeo = new THREE.BufferGeometry();
+            const particleCount = 200;
+            const posArray = new Float32Array(particleCount * 3);
+            for(let i = 0; i < particleCount * 3; i++) {
+                posArray[i] = (Math.random() - 0.5) * 15;
+            }
+            particleGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+            const particleMat = new THREE.PointsMaterial({ size: 0.05, color: 0xffffff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending });
+            lobbyParticles = new THREE.Points(particleGeo, particleMat);
+            scene.add(lobbyParticles);
+
+            camera.position.set(0, 1, 6);
+            camera.lookAt(0, 0, 0);
+
+            document.getElementById('player-coins').innerText = playerData.coins;
+            
+            updateLanguageUI();
+            
+            calculateDivision();
+            updateLobbyBird();
+        }
+
+        window.selectBird = (key) => {
+            selectedBirdKey = key;
+            renderLocker(); 
+            updateLobbyBird();
+        };
+
+        window.selectSkin = (key) => {
+            selectedSkinKey = key;
+            renderLocker(); 
+            updateLobbyBird();
+        };
+
+        window.selectMap = (key) => {
+            selectedMapKey = key;
+            document.querySelectorAll('.map-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+        };
+
+        function updateLobbyBird() {
+            if(lobbyBird) scene.remove(lobbyBird);
+            const factory = BirdFactory.create(selectedBirdKey, selectedSkinKey);
+            lobbyBird = factory.mesh;
+            lobbyBird.position.set(0, -0.5, 0);
+            lobbyBird.scale.set(1.3, 1.3, 1.3);
+            scene.add(lobbyBird);
+            
+            const unlockedBird = playerData.unlockedBirds.includes(selectedBirdKey);
+            const unlockedSkin = playerData.unlockedSkins.includes(selectedSkinKey);
+            const startBtn = document.getElementById('start-btn');
+            
+            if(unlockedBird && unlockedSkin) {
+                startBtn.disabled = false;
+                startBtn.innerText = t('btn_play');
+                startBtn.style.filter = "none";
+            } else {
+                startBtn.disabled = true;
+                startBtn.innerText = t('btn_locked');
+                startBtn.style.filter = "grayscale(1)";
+            }
+            
+            if(document.getElementById('page-locker').classList.contains('active')) {
+                renderLocker();
+            }
+        }
+
+        window.startGame = function() {
+            if(!playerData.unlockedBirds.includes(selectedBirdKey) || !playerData.unlockedSkins.includes(selectedSkinKey)) return;
+
+            // Arena Checks
+            if(currentGameMode === 'arena') {
+                const fare = ARENA_DIVISIONS[currentDivision].fare;
+                arenaSessionStats = { kills: 0, placementPoints: 0, farePaid: fare, rankTop25: false, rankTop10: false };
+            } else {
+                arenaSessionStats = { kills: 0, placementPoints: 0, farePaid: 0 };
+            }
+
+            gameState = 'GAME';
+            sessionCoins = 0; 
+            killCount = 0; 
+            projectiles = []; 
+            nests = [];
+            bots = [];
+
+            document.getElementById('lobby-ui').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'block';
+            document.getElementById('mobile-controls').style.display = 'flex'; // Show mobile controls
+            document.getElementById('touch-look-zone').style.display = 'block'; // Ativa área de toque para câmera
+            document.getElementById('session-coins').innerText = '0';
+            document.getElementById('kill-count').innerText = '0';
+            
+            scene.clear();
+            
+            world = new GameWorld(selectedMapKey);
+            player = new PlayerController(selectedBirdKey, selectedSkinKey);
+            
+            const types = Object.keys(BIRD_STATS);
+            for(let i=0; i<49; i++) {
+                let type = types[i % types.length];
+                if(type === 'nagas') type = 'eagle';
+                bots.push(new BotAI(type));
+            }
+
+            updateAliveCount();
+        }
+
+        function setupInputs() {
+            document.addEventListener('keydown', e => {
+                if(e.code === 'KeyW') keys.w = true;
+                if(e.code === 'KeyS') keys.s = true;
+                if(e.code === 'Space') keys.space = true;
+                if(e.code === 'KeyQ') keys.q = true;
+            });
+            document.addEventListener('keyup', e => {
+                if(e.code === 'KeyW') keys.w = false;
+                if(e.code === 'KeyS') keys.s = false;
+                if(e.code === 'Space') keys.space = false;
+                if(e.code === 'KeyQ') keys.q = false;
+            });
+            document.addEventListener('mousedown', () => {
+                if(gameState === 'LOBBY') return;
+                // No mobile não usamos pointerLock geralmente, mas mantemos para desktop
+                if (!('ontouchstart' in window)) document.body.requestPointerLock();
+                if(player) player.fire();
+            });
+            document.addEventListener('mousemove', e => {
+                if(document.pointerLockElement === document.body && player) {
+                    const sens = 0.002;
+                    player.yaw -= e.movementX * sens;
+                    player.pitch -= e.movementY * sens;
+                    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+                    mouseX = e.movementX; mouseY = e.movementY;
+                }
+            });
+
+            // MOBILE TOUCH CONTROLS
+            const btnUp = document.getElementById('btn-up');
+            const btnDown = document.getElementById('btn-down');
+            const btnLeft = document.getElementById('btn-left');
+            const btnRight = document.getElementById('btn-right');
+            const btnFire = document.getElementById('btn-fire');
+            const btnAbility = document.getElementById('btn-ability');
+            const touchZone = document.getElementById('touch-look-zone');
+
+            // Helpers para touch events
+            const addTouch = (el, startFn, endFn) => {
+                el.addEventListener('touchstart', (e) => { e.preventDefault(); startFn(); }, {passive: false});
+                el.addEventListener('touchend', (e) => { e.preventDefault(); endFn(); }, {passive: false});
+                el.addEventListener('mousedown', (e) => { e.preventDefault(); startFn(); });
+                el.addEventListener('mouseup', (e) => { e.preventDefault(); endFn(); });
+            };
+
+            addTouch(btnUp, () => keys.mobileUp = true, () => keys.mobileUp = false);
+            addTouch(btnDown, () => keys.mobileDown = true, () => keys.mobileDown = false);
+            addTouch(btnLeft, () => keys.mobileLeft = true, () => keys.mobileLeft = false);
+            addTouch(btnRight, () => keys.mobileRight = true, () => keys.mobileRight = false);
+            addTouch(btnFire, () => { if(player) player.fire(); }, () => {});
+            addTouch(btnAbility, () => keys.q = true, () => keys.q = false);
+
+            // CÂMERA POR TOQUE (Touch Look)
+            touchZone.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (touchLookId === null) {
+                        touchLookId = t.identifier;
+                        touchLookStartX = t.clientX;
+                        touchLookStartY = t.clientY;
+                    }
+                }
+            }, {passive: false});
+
+            touchZone.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if(!player) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (t.identifier === touchLookId) {
+                        const deltaX = t.clientX - touchLookStartX;
+                        const deltaY = t.clientY - touchLookStartY;
+                        
+                        // Atualiza câmera
+                        player.yaw -= deltaX * touchSensitivity;
+                        player.pitch -= deltaY * touchSensitivity;
+                        player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+                        
+                        // Reseta posição para o próximo frame
+                        touchLookStartX = t.clientX;
+                        touchLookStartY = t.clientY;
+                    }
+                }
+            }, {passive: false});
+
+            const endTouchLook = (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === touchLookId) {
+                        touchLookId = null;
+                    }
+                }
+            };
+            touchZone.addEventListener('touchend', endTouchLook);
+            touchZone.addEventListener('touchcancel', endTouchLook);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = clock.getDelta();
+
+            if (gameState === 'LOBBY') {
+                if(lobbyBird) {
+                    lobbyBird.position.y = -0.5 + Math.sin(clock.elapsedTime * 1.5) * 0.15;
+                }
+                if(lobbyParticles) {
+                    lobbyParticles.rotation.y += 0.05 * dt;
+                }
+                
+                camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, 0.1);
+                camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, 0.1);
+                
+                renderer.render(scene, camera);
+            } 
+            else if (gameState === 'GAME') {
+                mouseX = 0; mouseY = 0;
+                if(player) player.update(dt);
+                bots.forEach(b => b.update(dt));
+                if(world) world.update(dt);
+                updateProjectiles(dt);
+                renderer.render(scene, camera);
+            }
+        }
+
+        function init() {
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 2000);
+            camera.position.set(0, 2, 6);
+
+            clock = new THREE.Clock();
+
+            saveGame();
+            setupInputs();
+            initLobby();
+            animate();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>
