@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BIRD GAME: Battle Royale (Mobile Fix)</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@500;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f0f13;
+            font-family: 'Rajdhani', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none; /* Crucial para mobile */
+        }
+
+        /* --- UI GERAL --- */
+        #game-ui {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: none; z-index: 50;
+        }
+
+        .hud-panel {
+            position: absolute;
+            background: rgba(20, 20, 35, 0.6);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 15px; border-radius: 12px;
+            color: white; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        /* BARRA DE STATUS */
+        #stats-bar { bottom: auto; top: 10px; left: 10px; width: 200px; transform: none; }
+        .hud-content { transform: none; }
+        .bar-container {
+            width: 100%; height: 8px; background: #111;
+            margin-bottom: 4px; position: relative;
+            border-radius: 2px; overflow: hidden; border: 1px solid #444;
+        }
+        .bar-fill { height: 100%; width: 100%; transition: width 0.1s linear; }
+        #hp-bar { background: linear-gradient(90deg, #ff3333, #aa0000); box-shadow: 0 0 10px #ff0000; }
+        #mana-bar { background: linear-gradient(90deg, #00ccff, #0055ff); box-shadow: 0 0 10px #0088ff; }
+
+        /* HABILIDADE ESPECIAL */
+        #ability-box {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.2);
+        }
+        #ability-icon {
+            width: 30px; height: 30px; background: #333; border: 2px solid #ffcc00;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-family: 'Black Ops One'; color: #ffcc00; font-size: 16px;
+        }
+        #ability-name { font-size: 12px; color: #ffcc00; margin-left: 5px; text-transform: uppercase; }
+        #ability-cooldown { font-size: 12px; color: #aaa; margin-left: auto; }
+
+        /* INFO TOPO DIREITA */
+        #info-panel { 
+            top: 10px; right: 10px; 
+            text-align: right; 
+            border-right: 4px solid #ffcc00; 
+            min-width: 100px;
+            padding: 10px;
+        }
+        #info-panel h2 { 
+            margin: 0 0 5px 0; 
+            font-family: 'Black Ops One', cursive; 
+            font-size: 18px; 
+            color: #fff; 
+            letter-spacing: 1px; 
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+            padding-bottom: 5px;
+        }
+        .hud-stat-row {
+            display: flex; align-items: center; justify-content: flex-end;
+            font-size: 16px; font-weight: bold; margin-top: 2px;
+            font-family: 'Black Ops One'; text-shadow: 0 2px 4px black;
+        }
+        
+        #crosshair {
+            position: absolute; top: 50%; left: 50%; width: 20px; height: 20px;
+            transform: translate(-50%, -50%); border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%; pointer-events: none;
+        }
+        #crosshair::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            width: 4px; height: 4px; background: white;
+            transform: translate(-50%, -50%); border-radius: 50%;
+        }
+
+        #storm-warning {
+            position: absolute; top: 20%; left: 50%; transform: translateX(-50%);
+            color: #ff4444; font-family: 'Black Ops One'; font-size: 24px;
+            text-shadow: 0 0 10px red; display: none; animation: pulse 0.8s infinite;
+            text-align: center; width: 100%;
+        }
+
+        #altitude-warning {
+            position: absolute; top: 15%; left: 50%; transform: translateX(-50%);
+            color: #ffcc00; font-family: 'Black Ops One'; font-size: 18px;
+            text-shadow: 0 0 10px orange; display: none; animation: pulse 0.5s infinite;
+            text-align: center; width: 100%;
+        }
+
+        #arena-notification {
+            position: absolute; top: 30%; left: 50%; transform: translateX(-50%);
+            color: #00ffcc; font-family: 'Black Ops One'; font-size: 20px;
+            text-shadow: 0 0 10px #00ffcc; text-align: center; width: 100%;
+            opacity: 0; transition: opacity 0.5s;
+        }
+
+        /* --- MOBILE CONTROLS --- */
+        #mobile-controls {
+            position: absolute; bottom: 20px; left: 0; width: 100%; height: 180px;
+            pointer-events: none; z-index: 60; display: none;
+            justify-content: space-between; padding: 0 20px; box-sizing: border-box;
+        }
+
+        /* Área de toque invisível para a câmera (ocupa toda a tela atrás da UI) */
+        #touch-look-zone {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 40; /* Abaixo dos botões (z-60), acima do jogo */
+            pointer-events: auto; display: none;
+        }
+
+        .control-group { pointer-events: auto; position: relative; z-index: 70; }
+
+        /* Setinhas (Esquerda) */
+        .dpad {
+            width: 150px; height: 150px;
+            position: relative;
+        }
+        .dbtn {
+            position: absolute; width: 50px; height: 50px;
+            background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 10px; color: white; font-size: 24px; display: flex;
+            align-items: center; justify-content: center; backdrop-filter: blur(4px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            touch-action: none;
+        }
+        .dbtn:active { background: rgba(255, 204, 0, 0.5); transform: scale(0.95); }
+        
+        #btn-up { top: 0; left: 50px; } /* Fly (Space) */
+        #btn-down { bottom: 0; left: 50px; } /* Dive (W) */
+        #btn-left { top: 50px; left: 0; } /* Turn Left */
+        #btn-right { top: 50px; right: 0; } /* Turn Right */
+        
+        .dbtn-label { font-size: 10px; position: absolute; bottom: 2px; opacity: 0.7; font-family: 'Rajdhani'; pointer-events: none; }
+
+        /* Ações (Direita) */
+        .actions {
+            width: 140px; height: 150px; position: relative;
+        }
+        .abtn {
+            position: absolute; width: 65px; height: 65px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px; color: white; border: 2px solid rgba(255,255,255,0.3);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+            touch-action: none;
+        }
+        .abtn:active { transform: scale(0.95); }
+
+        #btn-fire {
+            bottom: 0; right: 0;
+            background: rgba(255, 50, 50, 0.4);
+            width: 80px; height: 80px; font-size: 32px;
+        }
+        #btn-ability {
+            top: 0; right: 80px;
+            background: rgba(255, 204, 0, 0.4);
+            font-family: 'Black Ops One';
+        }
+
+        /* --- LOBBY UI --- */
+        #lobby-ui {
+            position: absolute; width: 100%; height: 100%;
+            background: radial-gradient(circle at center, rgba(26, 26, 46, 0.4) 0%, #000 100%);
+            display: flex; flex-direction: column;
+            color: white; z-index: 10;
+            pointer-events: auto;
+            overflow-y: auto; 
+        }
+
+        .lobby-nav {
+            display: flex; justify-content: center; gap: 10px;
+            margin-top: 10px; z-index: 20; flex-wrap: wrap;
+        }
+        .nav-btn {
+            background: transparent; border: none; color: #aaa;
+            font-family: 'Black Ops One'; font-size: 16px; cursor: pointer;
+            text-transform: uppercase; padding: 5px 10px;
+            transition: all 0.3s; border-bottom: 2px solid transparent;
+        }
+        .nav-btn:hover { color: white; text-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        .nav-btn.active { color: #ff00cc; border-bottom: 2px solid #ff00cc; text-shadow: 0 0 15px #ff00cc; }
+
+        .currency-bar {
+            position: absolute; top: 10px; right: 10px;
+            display: flex; gap: 10px; z-index: 25; flex-direction: column; align-items: flex-end;
+        }
+        .currency-item {
+            font-size: 14px; font-weight: bold;
+            background: rgba(0,0,0,0.6); padding: 4px 10px; border-radius: 30px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.5);
+            display: flex; align-items: center; gap: 5px; border: 2px solid;
+        }
+
+        /* CONFIG BTN */
+        #settings-btn {
+            position: absolute; top: 10px; left: 10px; z-index: 25;
+            background: rgba(0,0,0,0.6); border: 2px solid #aaa; color: #aaa;
+            width: 40px; height: 40px; border-radius: 50%; font-size: 20px;
+            cursor: pointer; display: grid; place-items: center; transition: all 0.2s;
+        }
+
+        /* SETTINGS MODAL */
+        #settings-modal {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 100; display: none;
+            align-items: center; justify-content: center; backdrop-filter: blur(5px);
+        }
+        .settings-content {
+            background: linear-gradient(135deg, #222, #111); border: 2px solid #ff00cc;
+            padding: 20px; border-radius: 20px; width: 90%; max-width: 400px; text-align: center;
+            box-shadow: 0 0 30px rgba(255, 0, 204, 0.2);
+        }
+
+        .page-container {
+            flex: 1; position: relative; width: 100%; height: 100%;
+            display: none; 
+        }
+        .page-container.active { display: block; }
+
+        /* INÍCIO */
+        .home-content {
+            position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%);
+            display: flex; flex-direction: column; align-items: center; gap: 15px;
+            text-align: center; width: 100%;
+        }
+        .lobby-title {
+            font-family: 'Black Ops One'; font-size: 40px; text-transform: uppercase;
+            background: linear-gradient(to bottom, #fff, #999);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 15px rgba(255,255,255,0.3));
+            line-height: 0.9;
+        }
+        
+        .mode-selector {
+            display: flex; background: rgba(0,0,0,0.7); border-radius: 10px;
+            padding: 5px; border: 1px solid #444; gap: 5px; flex-wrap: wrap; justify-content: center;
+        }
+        .mode-option {
+            padding: 8px 15px; cursor: pointer; border-radius: 5px; font-size: 14px;
+            font-family: 'Black Ops One'; color: #aaa; transition: all 0.2s;
+        }
+        .mode-option.active {
+            background: #ff00cc; color: white; text-shadow: 0 0 10px white;
+        }
+
+        .map-selector { display: flex; gap: 10px; margin-bottom: 5px; flex-wrap: wrap; justify-content: center; }
+        .map-btn {
+            background: rgba(0,0,0,0.5); border: 2px solid #555; color: #aaa;
+            padding: 8px 15px; font-family: 'Black Ops One'; font-size: 14px;
+            cursor: pointer; transition: all 0.3s;
+        }
+        .map-btn.active { background: white; color: black; border-color: white; box-shadow: 0 0 20px white; }
+        
+        #start-btn {
+            padding: 15px 40px; font-size: 24px;
+            background: linear-gradient(45deg, #ff00cc, #6600ff);
+            border: none; color: white; font-family: 'Black Ops One';
+            cursor: pointer; clip-path: polygon(10% 0, 100% 0, 100% 80%, 90% 100%, 0 100%, 0 20%);
+            transition: transform 0.2s, filter 0.2s; margin-bottom: 20px;
+        }
+        #start-btn:hover { transform: scale(1.05); filter: brightness(1.2); }
+
+        .locker-layout {
+            display: flex; width: 100%; height: 100%;
+            flex-direction: column; 
+            padding: 10px; box-sizing: border-box; overflow-y: auto;
+            padding-top: 60px;
+        }
+        .locker-column {
+            width: 100%; background: rgba(0,0,0,0.7); backdrop-filter: blur(10px);
+            border-radius: 15px; border: 1px solid #333;
+            display: flex; flex-direction: column; padding: 10px; gap: 5px;
+            height: auto; margin-bottom: 10px;
+        }
+        
+        .model-preview-mobile {
+            height: 200px; width: 100%; flex-shrink: 0;
+        }
+
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+        @keyframes pop { 0% { transform: scale(0.5); opacity:0; } 50% { transform: scale(1.2); opacity:1; } 100% { transform: scale(1); opacity:0; } }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- LOBBY UI -->
+    <div id="lobby-ui">
+        <div id="settings-btn" onclick="openSettings()">⚙</div>
+
+        <div class="lobby-nav">
+            <button class="nav-btn active" data-key="nav_home" onclick="switchTab('home')">Início</button>
+            <button class="nav-btn" data-key="nav_locker" onclick="switchTab('locker')">Vestiário</button>
+            <button class="nav-btn" data-key="nav_upgrade" onclick="switchTab('upgrade')">Evoluir</button>
+            <button class="nav-btn" data-key="nav_pass" onclick="switchTab('pass')">Passe</button>
+        </div>
+
+        <div class="currency-bar">
+            <div class="currency-item" style="color: #ffcc00; border-color:#ffcc00">🪙 <span id="player-coins">0</span></div>
+            <div class="currency-item" style="color: #00ffcc; border-color:#00ffcc">🏆 <span id="arena-points-display">0</span></div>
+        </div>
+
+        <div id="settings-modal">
+            <div class="settings-content">
+                <div class="settings-title" data-key="settings_title">CONFIGURAÇÕES</div>
+                <div style="font-size:14px; color:#aaa; margin-bottom:10px" data-key="lang_label">IDIOMA / LANGUAGE</div>
+                <div class="lang-options" style="display:flex; justify-content:center; gap:10px; margin-bottom:20px;">
+                    <div class="lang-btn active" id="lang-pt" onclick="setLanguage('pt')" style="padding:10px; border:1px solid #555; background:#333; cursor:pointer;">
+                        <span class="lang-flag">🇧🇷</span> PT
+                    </div>
+                    <div class="lang-btn" id="lang-en" onclick="setLanguage('en')" style="padding:10px; border:1px solid #555; background:#333; cursor:pointer;">
+                        <span class="lang-flag">🇺🇸</span> EN
+                    </div>
+                </div>
+                <button class="close-settings" onclick="closeSettings()" data-key="btn_close" style="padding:10px 20px; background:transparent; border:1px solid white; color:white;">FECHAR</button>
+            </div>
+        </div>
+
+        <div id="page-home" class="page-container active">
+            <div class="home-content">
+                <div class="lobby-title">BIRD GAME<br><span style="font-size:20px; letter-spacing: 2px; color:#ff00cc">Mobile Royale</span></div>
+                
+                <div class="mode-selector">
+                    <div class="mode-option active" data-key="mode_casual" onclick="setGameMode('casual', this)">CASUAL</div>
+                    <div class="mode-option" data-key="mode_arena" onclick="setGameMode('arena', this)">ARENA (RANKED)</div>
+                </div>
+
+                <div id="arena-details" class="arena-info-box" style="display:none; background:#222; padding:5px; border:1px solid #444;">
+                    <div id="arena-division">DIVISÃO ABERTA I</div>
+                    <div style="font-size:12px; color:#aaa"><span data-key="bus_fare">TARIFA:</span> <span id="bus-fare">0</span> PTS</div>
+                </div>
+
+                <div class="map-selector">
+                    <button class="map-btn active" data-key="map_woods" onclick="selectMap('woods')">FLORESTA</button>
+                    <button class="map-btn" data-key="map_desert" onclick="selectMap('desert')">DESERTO</button>
+                    <button class="map-btn" data-key="map_arctic" onclick="selectMap('arctic')">GELO</button>
+                </div>
+
+                <button id="start-btn" onclick="startGame()" data-key="btn_play">JOGAR</button>
+            </div>
+        </div>
+
+        <div id="page-locker" class="page-container">
+            <div class="locker-layout">
+                <div class="model-preview-mobile"></div>
+                <div class="locker-column">
+                    <h3 data-key="title_classes" style="margin:0; text-align:center; color:#ff00cc">CLASSES</h3>
+                    <div id="locker-bird-list"></div>
+                </div>
+                <div class="locker-column">
+                    <h3 data-key="title_skins" style="margin:0; text-align:center; color:#ff00cc">SKINS</h3>
+                    <div id="locker-skin-list"></div>
+                    <div id="skin-stats-panel" class="stats-panel" style="margin-top:10px; font-size:12px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="page-upgrade" class="page-container">
+            <div class="locker-layout">
+                <div class="model-preview-mobile"></div>
+                <div class="locker-column">
+                    <h3 data-key="title_select" style="margin:0; color:#ff00cc">SELECIONAR</h3>
+                    <div id="upgrade-bird-list"></div>
+                </div>
+                <div class="locker-column">
+                    <h3 data-key="title_stats" style="margin:0; color:#ff00cc">ESTATÍSTICAS</h3>
+                    <div id="upgrade-panel-content"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="page-pass" class="page-container">
+            <div class="pass-container" style="padding:20px; width:90%; height:70%; margin:60px auto; background:rgba(0,0,0,0.8); overflow-y:auto; border:1px solid #444; border-radius:10px;">
+                <div class="pass-header">
+                    <h1 data-key="pass_title" style="font-size:24px;">PASSE DE BATALHA</h1>
+                    <div style="color:#aaa; font-size:12px;" data-key="pass_season">TEMPORADA 1</div>
+                    <div style="margin-top:5px; font-weight:bold;"><span data-key="pass_level">NÍVEL:</span> <span id="bp-level" style="color:#0f0">1</span></div>
+                </div>
+                <div class="pass-track" id="pass-track-list" style="display:flex; gap:10px; overflow-x:auto; padding-bottom:10px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOUCH LOOK ZONE (Invisivel) -->
+    <div id="touch-look-zone"></div>
+
+    <!-- HUD (IN-GAME) -->
+    <div id="game-ui">
+        <div id="crosshair"></div>
+        <div id="storm-warning">! TEMPESTADE !</div>
+        <div id="altitude-warning">! ALTITUDE MÁXIMA !</div>
+        <div id="arena-notification"></div>
+        
+        <div class="hud-panel" id="info-panel">
+            <h2><span data-key="hud_alive">VIVOS:</span> <span id="alive-count">50</span></h2>
+            <div class="hud-stat-row" style="color: #ff3333;">
+                <span>☠</span> <span id="kill-count">0</span>
+            </div>
+            <div class="hud-stat-row" style="color: #ffcc00;">
+                <span>🪙</span> <span id="session-coins">0</span>
+            </div>
+        </div>
+
+        <div class="hud-panel" id="stats-bar">
+            <div class="hud-content">
+                <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:12px;"><span data-key="hud_health">VIDA</span> <span id="hp-val">100</span></div>
+                <div class="bar-container"><div class="bar-fill" id="hp-bar"></div></div>
+                <div style="display:flex; justify-content:space-between; font-weight:bold; margin-top:2px; font-size:12px;"><span data-key="hud_energy">ENERGIA</span> <span id="mana-val">100</span></div>
+                <div class="bar-container"><div class="bar-fill" id="mana-bar"></div></div>
+                
+                <div id="ability-box">
+                    <div id="ability-icon">Q</div>
+                    <div>
+                        <div id="ability-name">HABILIDADE</div>
+                    </div>
+                    <div id="ability-cooldown">OK</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CONTROLES MOBILE -->
+        <div id="mobile-controls">
+            <div class="control-group dpad">
+                <div class="dbtn" id="btn-up"><span class="dbtn-label">SUBIR</span>⬆</div>
+                <div class="dbtn" id="btn-left">⬅</div>
+                <div class="dbtn" id="btn-right">➡</div>
+                <div class="dbtn" id="btn-down"><span class="dbtn-label">DESCER</span>⬇</div>
+            </div>
+            <div class="control-group actions">
+                <div class="abtn" id="btn-ability">⚡</div>
+                <div class="abtn" id="btn-fire">🔥</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-over-screen" style="position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:100; display:none; flex-direction:column; align-items:center; justify-content:center;">
+        <h1 id="go-title" style="font-size:40px; font-family:'Black Ops One'; margin:0;">FIM DE JOGO</h1>
+        <h2 id="go-msg" style="color:#aaa; font-family: 'Rajdhani'; font-size:18px;"></h2>
+        <div style="font-size: 18px; color: #ffcc00; margin-bottom: 10px;"><span data-key="go_coins">Moedas Ganhas:</span> +<span id="earned-coins">0</span></div>
+        
+        <div id="arena-results-box" class="arena-results" style="display:none; background:rgba(255,255,255,0.1); border-radius:10px; padding:15px; margin:10px; width:300px;">
+            <div style="text-align:center; color:#00ffcc; margin-bottom:10px; font-family:'Black Ops One'">RESULTADOS ARENA</div>
+            <div style="display:flex; justify-content:space-between; color:#ccc;"><span>Tarifa:</span> <span id="res-bus" style="color:#ff3333">0</span></div>
+            <div style="display:flex; justify-content:space-between; color:#ccc;"><span>Abates:</span> <span id="res-kills" style="color:#00ffcc">0</span></div>
+            <div style="display:flex; justify-content:space-between; color:#ccc;"><span>Rank:</span> <span id="res-place" style="color:#00ffcc">0</span></div>
+            <div style="border-top:1px solid white; margin-top:5px; padding-top:5px; font-weight:bold; color:#ffcc00; text-align:right;">TOTAL: <span id="res-total">0</span></div>
+        </div>
+
+        <button class="map-btn active" style="margin-top:20px;" onclick="returnToLobby()" data-key="btn_back">VOLTAR AO LOBBY</button>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+
+        const TEXTS = {
+            pt: {
+                nav_home: "Início", nav_locker: "Vestiário", nav_upgrade: "Evoluir", nav_pass: "Passe",
+                settings_title: "CONFIGURAÇÕES", lang_label: "IDIOMA / LANGUAGE", btn_close: "FECHAR",
+                mode_casual: "CASUAL", mode_arena: "ARENA (RANKED)", bus_fare: "TARIFA:",
+                map_woods: "FLORESTA", map_desert: "DESERTO", map_arctic: "GELO",
+                btn_play: "JOGAR", btn_buy: "COMPRAR", btn_locked: "BLOQUEADO", btn_owned: "ADQUIRIDO", btn_pass_in: "NO PASSE",
+                title_classes: "CLASSES", title_skins: "SKINS", title_select: "SELECIONAR", title_stats: "ESTATÍSTICAS",
+                rotate_model: "GIRAR MODELO", sel_class: "CLASSE SELECIONADA", pass_title: "PASSE DE BATALHA",
+                pass_season: "TEMP 1", pass_level: "NÍVEL:", pass_current: "ATUAL", reward_coins: "MOEDAS",
+                reward_bird: "PÁSSARO", reward_skin_leg: "SKIN LENDÁRIA", reward_skin_rare: "SKIN RARA",
+                level_badge: "NÍVEL", btn_level_up: "UPAR", dmg_bonus: "+10% DANO",
+                stat_hp: "VIDA", stat_mana: "MANA", stat_speed: "VEL",
+                hud_alive: "VIVOS:", hud_health: "VIDA", hud_energy: "ENERGIA", hud_press_q: "PRESS Q",
+                hud_ready: "PRONTO", hud_tip_heal: "NINHOS CURAM!", hud_controls: "CONTROLES NA TELA",
+                hud_storm: "NA TEMPESTADE!", hud_storm_safe: "FUJA!", go_title_win: "VITÓRIA", go_title_lose: "ABATIDO",
+                go_msg_win: "Dominador!", go_msg_lose: "Mais sorte na próxima.", go_coins: "Moedas:",
+                res_title: "RESULTADOS", res_bus: "Tarifa:", res_kills: "Abates:", res_place: "Rank:", res_total: "TOTAL:",
+                btn_back: "VOLTAR", bird_eagle_name: "Águia", bird_eagle_desc: "Equilibrada.", bird_eagle_abil: "Empurrão",
+                bird_falcon_name: "Falcão", bird_falcon_desc: "Veloz.", bird_falcon_abil: "Turbo",
+                bird_zanholo_name: "Zanholo", bird_zanholo_desc: "Tucano.", bird_zanholo_abil: "Tropicália",
+                bird_owl_name: "Coruja", bird_owl_desc: "Silenciosa.", bird_owl_abil: "Furtivo",
+                bird_hummingbird_name: "Beija-flor", bird_hummingbird_desc: "Ágil.", bird_hummingbird_abil: "Néctar",
+                bird_vulture_name: "Abutre", bird_vulture_desc: "Tanque.", bird_vulture_abil: "Escudo",
+                bird_crow_name: "Corvo", bird_crow_desc: "Sombrio.", bird_crow_abil: "Blink",
+                bird_phoenix_name: "Fênix", bird_phoenix_desc: "Renascida.", bird_phoenix_abil: "Nova",
+                bird_nagas_name: "Nagas", bird_nagas_desc: "LENDÁRIO.", bird_nagas_abil: "Vazio",
+                skin_default: "Padrão", skin_midnight: "Meia-Noite", skin_golden: "Dourado", skin_crimson: "Carmesim",
+                skin_spectral: "Espectral", skin_forest: "Camuflagem", skin_neon: "Neon",
+                div_open: "ABERTA", div_contender: "COMPETIDOR", div_champ: "CAMPEÃO"
+            },
+            en: {
+                nav_home: "Home", nav_locker: "Locker", nav_upgrade: "Upgrade", nav_pass: "Pass",
+                settings_title: "SETTINGS", lang_label: "LANGUAGE", btn_close: "CLOSE",
+                mode_casual: "CASUAL", mode_arena: "ARENA (RANKED)", bus_fare: "FARE:",
+                map_woods: "FOREST", map_desert: "DESERT", map_arctic: "ARCTIC",
+                btn_play: "PLAY", btn_buy: "BUY", btn_locked: "LOCKED", btn_owned: "OWNED", btn_pass_in: "IN PASS",
+                title_classes: "CLASSES", title_skins: "SKINS", title_select: "SELECT", title_stats: "STATS",
+                rotate_model: "ROTATE", sel_class: "SELECTED", pass_title: "BATTLE PASS",
+                pass_season: "SEASON 1", pass_level: "LEVEL:", pass_current: "CURRENT", reward_coins: "COINS",
+                reward_bird: "BIRD", reward_skin_leg: "LEGENDARY", reward_skin_rare: "RARE",
+                level_badge: "LEVEL", btn_level_up: "LEVEL UP", dmg_bonus: "+10% DMG",
+                stat_hp: "HP", stat_mana: "MANA", stat_speed: "SPD",
+                hud_alive: "ALIVE:", hud_health: "HP", hud_energy: "MANA", hud_press_q: "PRESS Q",
+                hud_ready: "READY", hud_tip_heal: "FIND NESTS!", hud_controls: "ON SCREEN CTRLS",
+                hud_storm: "IN STORM!", hud_storm_safe: "RUN!", go_title_win: "VICTORY", go_title_lose: "ELIMINATED",
+                go_msg_win: "Sky Dominator!", go_msg_lose: "Try again.", go_coins: "Coins:",
+                res_title: "RESULTS", res_bus: "Fare:", res_kills: "Kills:", res_place: "Rank:", res_total: "TOTAL:",
+                btn_back: "LOBBY", bird_eagle_name: "Eagle", bird_eagle_desc: "Balanced.", bird_eagle_abil: "Push",
+                bird_falcon_name: "Falcon", bird_falcon_desc: "Fast.", bird_falcon_abil: "Turbo",
+                bird_zanholo_name: "Zanholo", bird_zanholo_desc: "Toucan.", bird_zanholo_abil: "Tropicalia",
+                bird_owl_name: "Owl", bird_owl_desc: "Silent.", bird_owl_abil: "Stealth",
+                bird_hummingbird_name: "Hummingbird", bird_hummingbird_desc: "Agile.", bird_hummingbird_abil: "Nectar",
+                bird_vulture_name: "Vulture", bird_vulture_desc: "Tank.", bird_vulture_abil: "Shield",
+                bird_crow_name: "Crow", bird_crow_desc: "Dark.", bird_crow_abil: "Blink",
+                bird_phoenix_name: "Phoenix", bird_phoenix_desc: "Reborn.", bird_phoenix_abil: "Nova",
+                bird_nagas_name: "Nagas", bird_nagas_desc: "LEGENDARY.", bird_nagas_abil: "Void",
+                skin_default: "Default", skin_midnight: "Midnight", skin_golden: "Golden", skin_crimson: "Crimson",
+                skin_spectral: "Spectral", skin_forest: "Camo", skin_neon: "Neon",
+                div_open: "OPEN", div_contender: "CONTENDER", div_champ: "CHAMPION"
+            }
+        };
+
+        function t(key) {
+            return TEXTS[playerData.language][key] || key;
+        }
+
+        const MAX_FLIGHT_HEIGHT = 120; 
+
+        const ARENA_DIVISIONS = [
+            { id: "ABERTA I", min: 0, fare: 0 },
+            { id: "ABERTA II", min: 500, fare: 0 },
+            { id: "ABERTA III", min: 1000, fare: 0 },
+            { id: "ABERTA IV", min: 1500, fare: 0 },
+            { id: "COMPETIDOR I", min: 2000, fare: 10 },
+            { id: "COMPETIDOR II", min: 3000, fare: 20 },
+            { id: "COMPETIDOR III", min: 4000, fare: 30 },
+            { id: "CAMPEÃO I", min: 5000, fare: 40 },
+            { id: "CAMPEÃO II", min: 7000, fare: 50 },
+            { id: "CAMPEÃO III", min: 10000, fare: 60 }
+        ];
+
+        let playerData = {
+            coins: 100,
+            arenaPoints: 0, 
+            unlockedBirds: ['eagle'],
+            unlockedSkins: ['default'],
+            birdUpgrades: {},
+            bpLevel: 1,
+            bpExp: 0,
+            language: 'pt' 
+        };
+
+        if(localStorage.getItem('skyLordsSaveV6Mobile')) {
+            try { 
+                const loaded = JSON.parse(localStorage.getItem('skyLordsSaveV6Mobile')); 
+                playerData = { ...playerData, ...loaded };
+                if(!playerData.birdUpgrades) playerData.birdUpgrades = {};
+                if(playerData.arenaPoints === undefined) playerData.arenaPoints = 0;
+                if(!playerData.language) playerData.language = 'pt';
+            } catch(e) {}
+        }
+
+        const BIRD_STATS = {
+            eagle:       { nameKey: "bird_eagle_name",   hp: 110, mana: 120, speed: 0.8, turn: 0.9, baseColor: 0xffaa00, price: 0,    descKey: "bird_eagle_desc", abilKey: "bird_eagle_abil", abilityCD: 5, abilityType: 'push' },
+            falcon:      { nameKey: "bird_falcon_name", hp: 80,  mana: 100, speed: 1.2, turn: 0.6, baseColor: 0x3366ff, price: 300,  descKey: "bird_falcon_desc", abilKey: "bird_falcon_abil", abilityCD: 8, abilityType: 'dash' },
+            zanholo:     { nameKey: "bird_zanholo_name",      hp: 100, mana: 130, speed: 1.1, turn: 0.8, baseColor: 0x111111, price: 9999, descKey: "bird_zanholo_desc", abilKey: "bird_zanholo_abil", abilityCD: 8, abilityType: 'dash' },
+            owl:         { nameKey: "bird_owl_name", hp: 130, mana: 150, speed: 0.6, turn: 1.1, baseColor: 0xeeeeee, price: 500,  descKey: "bird_owl_desc", abilKey: "bird_owl_abil", abilityCD: 10, abilityType: 'stealth' },
+            hummingbird: { nameKey: "bird_hummingbird_name",   hp: 50,  mana: 200, speed: 0.9, turn: 1.5, baseColor: 0x00ffcc, price: 800,  descKey: "bird_hummingbird_desc", abilKey: "bird_hummingbird_abil", abilityCD: 12, abilityType: 'heal' },
+            vulture:     { nameKey: "bird_vulture_name",       hp: 160, mana: 80,  speed: 0.7, turn: 0.7, baseColor: 0xaa4444, price: 600,  descKey: "bird_vulture_desc", abilKey: "bird_vulture_abil", abilityCD: 15, abilityType: 'shield' },
+            crow:        { nameKey: "bird_crow_name",        hp: 90,  mana: 140, speed: 0.85, turn: 1.2, baseColor: 0x222222, price: 1000, descKey: "bird_crow_desc", abilKey: "bird_crow_abil", abilityCD: 6, abilityType: 'teleport' },
+            phoenix:     { nameKey: "bird_phoenix_name",        hp: 120, mana: 180, speed: 0.9, turn: 0.8, baseColor: 0xff4500, price: 2500, descKey: "bird_phoenix_desc", abilKey: "bird_phoenix_abil", abilityCD: 12, abilityType: 'nova' },
+            nagas:       { nameKey: "bird_nagas_name",        hp: 300, mana: 300, speed: 1.0, turn: 1.0, baseColor: 0x4b0082, price: 10000, descKey: "bird_nagas_desc", abilKey: "bird_nagas_abil", abilityCD: 20, abilityType: 'void' }
+        };
+
+        if (playerData.bpLevel >= 1 && !playerData.unlockedBirds.includes('zanholo')) {
+            playerData.unlockedBirds.push('zanholo');
+        }
+
+        for(let bird of playerData.unlockedBirds) {
+            if(!playerData.birdUpgrades[bird]) {
+                playerData.birdUpgrades[bird] = { level: 1, hp: 0, mana: 0, speed: 0 };
+            }
+        }
+
+        function saveGame() {
+            localStorage.setItem('skyLordsSaveV6Mobile', JSON.stringify(playerData));
+            document.getElementById('player-coins').innerText = playerData.coins;
+            document.getElementById('arena-points-display').innerText = playerData.arenaPoints;
+        }
+
+        const SKINS = {
+            default:   { nameKey: "skin_default", price: 0, color: null },
+            midnight:  { nameKey: "skin_midnight", price: 200, color: 0x111122 },
+            golden:    { nameKey: "skin_golden", price: 1000, color: 0xffd700 },
+            crimson:   { nameKey: "skin_crimson", price: 400, color: 0x990000 },
+            spectral:  { nameKey: "skin_spectral", price: 800, color: 0xaaffff },
+            forest:    { nameKey: "skin_forest", price: 300, color: 0x2e4e2e },
+            neon:      { nameKey: "skin_neon", price: 1500, color: 0xff00ff }
+        };
+
+        const PASS_REWARDS = {
+            1: { type: 'bird', id: 'zanholo', labelKey: 'bird_zanholo_name' },
+            2: { type: 'skin', id: 'forest', labelKey: 'skin_forest' },
+            3: { type: 'coin', amount: 100, labelKey: 'reward_coins' },
+            4: { type: 'skin', id: 'midnight', labelKey: 'skin_midnight' },
+            5: { type: 'coin', amount: 100, labelKey: 'reward_coins' },
+            6: { type: 'skin', id: 'crimson', labelKey: 'skin_crimson' },
+            7: { type: 'coin', amount: 100, labelKey: 'reward_coins' },
+            8: { type: 'skin', id: 'spectral', labelKey: 'skin_spectral' },
+            9: { type: 'coin', amount: 100, labelKey: 'reward_coins' },
+            10: { type: 'skin', id: 'neon', labelKey: 'skin_neon' }
+        };
+
+        const MAP_TYPES = {
+            woods:  { ground: 0x1a2e1a, sky: 0x87CEEB, fog: 0x87CEEB, type: 'woods' },
+            desert: { ground: 0x3d331f, sky: 0xffcc99, fog: 0xeebb99, type: 'desert' },
+            arctic: { ground: 0xf0f8ff, sky: 0xb0e0e6, fog: 0xcfe2f3, type: 'arctic' }
+        };
+
+        let scene, camera, renderer, clock;
+        let gameState = 'LOBBY'; 
+        let world, player, bots = [], projectiles = [], nests = [];
+        let selectedBirdKey = 'eagle';
+        let selectedSkinKey = 'default';
+        let selectedMapKey = 'woods';
+        let mouseX = 0, mouseY = 0;
+        let killCount = 0;
+        let sessionCoins = 0;
+        
+        // Touch Camera Control
+        let touchLookId = null;
+        let touchLookStartX = 0;
+        let touchLookStartY = 0;
+        let touchSensitivity = 0.005;
+
+        let currentGameMode = 'casual'; 
+        let currentDivision = 0;
+        let arenaSessionStats = { kills: 0, placementPoints: 0, farePaid: 0, rankTop25: false, rankTop10: false };
+
+        const raycaster = new THREE.Raycaster();
+        const screenCenter = new THREE.Vector2(0, 0);
+        const keys = { w: false, s: false, a: false, d: false, space: false, q: false, mobileLeft: false, mobileRight: false, mobileUp: false, mobileDown: false };
+        
+        class BirdFactory {
+            static create(type, skinKey = 'default') {
+                const group = new THREE.Group();
+                const stats = BIRD_STATS[type];
+                const skin = SKINS[skinKey];
+                const finalColor = skin && skin.color !== null ? skin.color : stats.baseColor;
+
+                const matBody = new THREE.MeshStandardMaterial({ color: finalColor, roughness: 0.6, flatShading: true });
+                const matSec = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8, flatShading: true });
+                const matBeak = new THREE.MeshStandardMaterial({ color: 0xffaa00, roughness: 0.4 });
+                const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff });
+                const matBlack = new THREE.MeshBasicMaterial({ color: 0x000000 });
+                const matGlow = new THREE.MeshBasicMaterial({ color: finalColor }); 
+                const matBeakGreen = new THREE.MeshStandardMaterial({ color: 0x00ff00, roughness: 0.4 });
+
+                let bodyGeo, wingGeo;
+
+                if (type === 'hummingbird') {
+                    bodyGeo = new THREE.ConeGeometry(0.3, 1, 8);
+                    wingGeo = new THREE.BoxGeometry(0.8, 0.05, 0.3);
+                } else if (type === 'vulture' || type === 'owl') {
+                    bodyGeo = new THREE.DodecahedronGeometry(0.8);
+                    wingGeo = new THREE.BoxGeometry(2.5, 0.1, 1.2);
+                } else if (type === 'nagas') {
+                    bodyGeo = new THREE.CylinderGeometry(0.4, 0.2, 4, 8);
+                    wingGeo = new THREE.BoxGeometry(3, 0.1, 1.5);
+                } else if (type === 'zanholo') {
+                    bodyGeo = new THREE.CapsuleGeometry(0.45, 0.9, 4, 8);
+                    wingGeo = new THREE.BoxGeometry(2.2, 0.1, 1.0);
+                } else {
+                    bodyGeo = new THREE.ConeGeometry(0.5, 2, 7);
+                    wingGeo = new THREE.BoxGeometry(2, 0.1, 0.8);
+                }
+
+                const body = new THREE.Mesh(bodyGeo, (type==='phoenix' || type==='nagas') ? matBody : matBody);
+                body.rotation.x = Math.PI / 2;
+                if(type === 'vulture' || type === 'owl') body.scale.set(1, 1.2, 1);
+                body.castShadow = true;
+                group.add(body);
+
+                const headGroup = new THREE.Group();
+                const headGeo = new THREE.IcosahedronGeometry(type === 'hummingbird' ? 0.25 : 0.4, 0);
+                const head = new THREE.Mesh(headGeo, (type === 'eagle') ? matWhite : matBody);
+                headGroup.add(head);
+                
+                let headPosZ = 0.9;
+                if(type === 'nagas') headPosZ = 2.2; 
+                else if(type === 'hummingbird') headPosZ = 0.4;
+                else if(type === 'vulture') headPosZ = 0.6;
+                else if(type === 'zanholo') headPosZ = 0.6;
+
+                headGroup.position.set(0, 0.3, headPosZ);
+                group.add(headGroup);
+
+                const eyeL = new THREE.Group();
+                if (type === 'zanholo') {
+                    const mask = new THREE.Mesh(new THREE.CircleGeometry(0.18, 12), matWhite);
+                    mask.rotation.y = -Math.PI / 2; 
+                    mask.position.x = -0.01; 
+                    eyeL.add(mask);
+                }
+                const scleraL = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), matWhite);
+                const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), (type === 'nagas') ? matGlow : matBlack);
+                pupilL.position.z = 0.08;
+                eyeL.add(scleraL, pupilL);
+                eyeL.position.set(0.2, 0.1, 0.2);
+                const eyeR = eyeL.clone();
+                if (type === 'zanholo') eyeR.children[0].rotation.y = Math.PI / 2;
+                eyeR.position.set(-0.2, 0.1, 0.2);
+                headGroup.add(eyeL, eyeR);
+
+                let beakMesh;
+                if (type === 'zanholo') {
+                    const beakGeo = new THREE.BoxGeometry(0.25, 0.5, 1.5);
+                    const pos = beakGeo.attributes.position;
+                    for(let i=0; i<pos.count; i++){
+                        const z = pos.getZ(i);
+                        const y = pos.getY(i);
+                        const x = pos.getX(i);
+                        if (z > 0.5) {
+                            pos.setX(i, x * 0.2); 
+                            pos.setY(i, y * 0.3 - 0.4); 
+                        } else if (z > -0.5) {
+                            if (y > 0) pos.setY(i, y + (z * 0.1)); 
+                        }
+                    }
+                    beakGeo.computeVertexNormals();
+                    beakMesh = new THREE.Mesh(beakGeo, matBeakGreen);
+                    beakMesh.position.set(0, -0.1, 0.9); 
+                } else {
+                    let beakLen = type === 'hummingbird' ? 1.0 : 0.5;
+                    beakMesh = new THREE.Mesh(new THREE.ConeGeometry(0.08, beakLen, 4), matBeak);
+                    beakMesh.rotation.x = -Math.PI / 2;
+                    beakMesh.position.set(0, 0, 0.2 + beakLen/2);
+                }
+                headGroup.add(beakMesh);
+
+                const wings = [];
+                const wingLGroup = new THREE.Group();
+                const wingMeshL = new THREE.Mesh(wingGeo, (type==='crow') ? matBlack : matBody);
+                wingMeshL.position.x = wingGeo.parameters.width / 2; 
+                wingLGroup.add(wingMeshL);
+                wingLGroup.position.set(0.2, 0.2, 0.2);
+                const wingRGroup = new THREE.Group();
+                const wingMeshR = new THREE.Mesh(wingGeo, (type==='crow') ? matBlack : matBody);
+                wingMeshR.position.x = -wingGeo.parameters.width / 2;
+                wingRGroup.add(wingMeshR);
+                wingRGroup.position.set(-0.2, 0.2, 0.2);
+                if (type === 'nagas') {
+                    wingLGroup.position.z = -0.5;
+                    wingRGroup.position.z = -0.5;
+                }
+                group.add(wingLGroup, wingRGroup);
+                wings.push(wingLGroup, wingRGroup);
+
+                let tailGeo;
+                if (type === 'zanholo') tailGeo = new THREE.BoxGeometry(0.6, 0.1, 1.2);
+                else tailGeo = new THREE.CylinderGeometry(0.1, 0.6, 1, 3);
+                const tailG = new THREE.Mesh(tailGeo, matSec);
+                if (type !== 'zanholo') {
+                    tailG.rotation.x = -Math.PI / 2;
+                    tailG.scale.z = 0.1;
+                }
+                tailG.position.set(0, 0, -1.2);
+                if (type === 'nagas') tailG.position.set(0, 0, -2.2);
+                else if (type === 'zanholo') tailG.position.set(0, 0, -0.9);
+                group.add(tailG);
+
+                if (type === 'phoenix') {
+                    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.05, 4, 8), matGlow);
+                    ring.rotation.x = Math.PI/2;
+                    group.add(ring);
+                }
+
+                return { mesh: group, wings: wings, head: headGroup, tail: tailG, type: type };
+            }
+        }
+
+        class GameWorld {
+            constructor(mapKey) {
+                this.config = MAP_TYPES[mapKey];
+                this.stormRadius = 800;
+                this.maxRadius = 800;
+                this.noise = new ImprovedNoise();
+                this.colliders = []; 
+                this.initEnvironment();
+                this.initTerrain();
+                this.initStorm();
+                this.initNests();
+            }
+
+            initEnvironment() {
+                scene.background = new THREE.Color(this.config.sky);
+                scene.fog = new THREE.FogExp2(this.config.fog, 0.0012);
+                const hemi = new THREE.HemisphereLight(0xffffff, this.config.ground, 0.6);
+                scene.add(hemi);
+                const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+                sun.position.set(300, 500, 100);
+                sun.castShadow = true;
+                sun.shadow.camera.top = 400;
+                sun.shadow.camera.bottom = -400;
+                sun.shadow.camera.left = -400;
+                sun.shadow.camera.right = 400;
+                sun.shadow.mapSize.set(2048, 2048);
+                scene.add(sun);
+            }
+
+            getTerrainHeight(x, z) {
+                const y = -z; 
+                let h = this.noise.noise(x*0.003, y*0.003, 0) * 80; 
+                h += this.noise.noise(x*0.01, y*0.01, 10) * 10;
+                const dist = Math.sqrt(x*x + y*y);
+                if(dist > 900) h += (dist-900) * 0.8;
+                return h;
+            }
+
+            checkCollision(pos, radius) {
+                for (let c of this.colliders) {
+                    if (c.type === 'cylinder') {
+                        if (pos.y >= c.yMin && pos.y <= c.yMax) {
+                            const dx = pos.x - c.x;
+                            const dz = pos.z - c.z;
+                            const distSq = dx*dx + dz*dz;
+                            const minDist = c.radius + radius;
+                            if (distSq < minDist * minDist) return true;
+                        }
+                    } else if (c.type === 'box') {
+                        if (pos.x >= c.minX - radius && pos.x <= c.maxX + radius &&
+                            pos.y >= c.minY - radius && pos.y <= c.maxY + radius &&
+                            pos.z >= c.minZ - radius && pos.z <= c.maxZ + radius) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            initTerrain() {
+                const geo = new THREE.PlaneGeometry(2400, 2400, 128, 128);
+                const pos = geo.attributes.position;
+                for(let i=0; i<pos.count; i++) {
+                    const x = pos.getX(i);
+                    const y = pos.getY(i); 
+                    let z = this.getTerrainHeight(x, -y);
+                    pos.setZ(i, z);
+                }
+                geo.computeVertexNormals();
+                const mat = new THREE.MeshStandardMaterial({ color: this.config.ground, roughness: 0.9, flatShading: true });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.rotation.x = -Math.PI/2;
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+                this.generateScenery();
+            }
+
+            generateScenery() {
+                const count = 400;
+                const treeTrunkGeo = new THREE.CylinderGeometry(2, 3, 10, 5);
+                const treeTopGeo = new THREE.ConeGeometry(8, 20, 6);
+                const cactusGeo = new THREE.CylinderGeometry(2, 2, 15, 6);
+                const rockGeo = new THREE.DodecahedronGeometry(5);
+                const iceSpikeGeo = new THREE.ConeGeometry(3, 25, 4);
+                
+                const giantTreeTrunk = new THREE.CylinderGeometry(15, 20, 120, 10);
+                const giantTreeTop = new THREE.ConeGeometry(60, 100, 10);
+                const mesaGeo = new THREE.CylinderGeometry(60, 80, 80, 7);
+                const giantCrystalGeo = new THREE.ConeGeometry(30, 120, 5);
+
+                const trunkMat = new THREE.MeshStandardMaterial({color: 0x5c4033, flatShading:true});
+                const leavesMat = new THREE.MeshStandardMaterial({color: 0x2e7d32, flatShading:true});
+                const cactusMat = new THREE.MeshStandardMaterial({color: 0x4caf50, flatShading:true});
+                const rockMat = new THREE.MeshStandardMaterial({color: 0x757575, flatShading:true});
+                const iceMat = new THREE.MeshStandardMaterial({color: 0xe1f5fe, flatShading:true, transparent:true, opacity:0.9});
+                
+                const woodMat = new THREE.MeshStandardMaterial({color: 0x8b4513, flatShading:true});
+                const roofMat = new THREE.MeshStandardMaterial({color: 0x5d4037, flatShading:true});
+                const sandMat = new THREE.MeshStandardMaterial({color: 0xe6ddc0, flatShading:true});
+                const snowMat = new THREE.MeshStandardMaterial({color: 0xffffff, flatShading:true});
+                const mesaMat = new THREE.MeshStandardMaterial({color: 0x8d6e63, flatShading:true});
+
+                for(let i=0; i<count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const rad = Math.random() * 950;
+                    if (rad < 80) continue; 
+                    const x = Math.cos(angle)*rad;
+                    const z = Math.sin(angle)*rad;
+                    let obs;
+                    const h = this.getTerrainHeight(x, z);
+
+                    if (Math.random() < 0.01) {
+                        obs = new THREE.Group();
+                        if (this.config.type === 'woods') {
+                            const tr = new THREE.Mesh(giantTreeTrunk, trunkMat);
+                            tr.position.y = 60;
+                            const tp = new THREE.Mesh(giantTreeTop, leavesMat);
+                            tp.position.y = 110;
+                            obs.add(tr, tp);
+                            this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+160, radius:25});
+                        } else if (this.config.type === 'desert') {
+                            obs = new THREE.Mesh(mesaGeo, mesaMat);
+                            obs.position.y = 40;
+                            this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+80, radius:80});
+                        } else {
+                            obs = new THREE.Mesh(giantCrystalGeo, iceMat);
+                            obs.position.y = 50;
+                            obs.rotation.z = (Math.random() - 0.5) * 0.5;
+                            this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+120, radius:30});
+                        }
+                    } 
+                    else if (Math.random() < 0.04) {
+                        obs = new THREE.Group();
+                        let size = 10;
+                        if (this.config.type === 'woods') {
+                            const body = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 10), woodMat);
+                            body.position.y = 4;
+                            const roof = new THREE.Mesh(new THREE.ConeGeometry(9, 6, 4), roofMat);
+                            roof.position.y = 11;
+                            roof.rotation.y = Math.PI / 4;
+                            obs.add(body, roof);
+                            this.colliders.push({type:'box', minX:x-6, maxX:x+6, minY:h, maxY:h+20, minZ:z-6, maxZ:z+6});
+                        } else if (this.config.type === 'desert') {
+                            const body = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 10), sandMat);
+                            body.position.y = 4;
+                            const roof = new THREE.Mesh(new THREE.BoxGeometry(11, 1, 11), roofMat);
+                            roof.position.y = 8.5;
+                            obs.add(body, roof);
+                            this.colliders.push({type:'box', minX:x-6, maxX:x+6, minY:h, maxY:h+15, minZ:z-6, maxZ:z+6});
+                        } else {
+                            const dome = new THREE.Mesh(new THREE.SphereGeometry(7, 8, 6, 0, Math.PI*2, 0, Math.PI/2), snowMat);
+                            dome.scale.y = 0.8;
+                            dome.position.y = 0;
+                            const tunnel = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 6), snowMat);
+                            tunnel.position.set(0, 2, 6);
+                            obs.add(dome, tunnel);
+                            this.colliders.push({type:'box', minX:x-8, maxX:x+8, minY:h, maxY:h+10, minZ:z-8, maxZ:z+8});
+                        }
+                    } else {
+                        if (this.config.type === 'woods') {
+                            if(Math.random() > 0.2) {
+                                obs = new THREE.Group();
+                                const trunk = new THREE.Mesh(treeTrunkGeo, trunkMat);
+                                trunk.position.y = 5;
+                                const top = new THREE.Mesh(treeTopGeo, leavesMat);
+                                top.position.y = 15;
+                                obs.add(trunk, top);
+                                obs.position.y = -2;
+                                this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+25, radius:4});
+                            } else {
+                                obs = new THREE.Mesh(rockGeo, rockMat);
+                                obs.position.y = 3;
+                                this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+8, radius:5});
+                            }
+                        } else if (this.config.type === 'desert') {
+                            obs = Math.random() > 0.3 ? new THREE.Mesh(cactusGeo, cactusMat) : new THREE.Mesh(rockGeo, rockMat);
+                            obs.position.y = 7;
+                            this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+15, radius:3});
+                        } else {
+                            obs = Math.random() > 0.5 ? new THREE.Mesh(iceSpikeGeo, iceMat) : new THREE.Mesh(rockGeo, iceMat);
+                            obs.position.y = 5;
+                            this.colliders.push({type:'cylinder', x:x, z:z, yMin:h, yMax:h+25, radius:4});
+                        }
+                    }
+                    if(obs) {
+                        obs.position.x = x; obs.position.z = z; obs.position.y += h; 
+                        obs.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+                        scene.add(obs);
+                    }
+                }
+            }
+
+            initNests() {
+                nests = [];
+                const nestGeo = new THREE.TorusGeometry(8, 1, 8, 20);
+                const nestMat = new THREE.MeshBasicMaterial({ color: 0xffd700 });
+                for(let i=0; i<15; i++) {
+                    const nest = new THREE.Mesh(nestGeo, nestMat);
+                    const angle = Math.random() * Math.PI * 2;
+                    const rad = 200 + Math.random() * 500;
+                    const x = Math.cos(angle)*rad;
+                    const z = Math.sin(angle)*rad;
+                    const h = this.getTerrainHeight(x, z);
+                    nest.position.set(x, h + 5, z);
+                    nest.rotation.x = Math.PI/2;
+                    scene.add(nest);
+                    nests.push(nest);
+                }
+            }
+
+            initStorm() {
+                const geo = new THREE.CylinderGeometry(this.stormRadius, this.stormRadius, 1000, 32, 1, true);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xff0055, transparent: true, opacity: 0.2, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+                this.stormMesh = new THREE.Mesh(geo, mat);
+                scene.add(this.stormMesh);
+            }
+
+            update(dt) {
+                if(this.stormRadius > 50) {
+                    this.stormRadius -= 2.0 * dt;
+                    this.stormMesh.scale.set(this.stormRadius/this.maxRadius, 1, this.stormRadius/this.maxRadius);
+                }
+                const playerDist = new THREE.Vector2(player.position.x, player.position.z).length();
+                const warning = document.getElementById('storm-warning');
+                warning.style.display = (playerDist > this.stormRadius - 50) ? 'block' : 'none';
+                warning.innerText = playerDist > this.stormRadius ? t('hud_storm') : t('hud_storm_safe');
+            }
+        }
+
+        class Entity {
+            constructor(type, isPlayer, skinKey = 'default') {
+                this.type = type;
+                this.stats = {...BIRD_STATS[type]};
+                
+                if (isPlayer) {
+                    const progress = playerData.birdUpgrades[type] || { level: 1, hp: 0, mana: 0, speed: 0 };
+                    this.stats.hp *= (1 + (progress.hp * 0.1));
+                    this.stats.mana *= (1 + (progress.mana * 0.1));
+                    this.stats.speed *= (1 + (progress.speed * 0.05));
+                    this.level = progress.level;
+                } else {
+                    this.level = 1;
+                }
+
+                this.maxHp = this.stats.hp;
+                this.maxMana = this.stats.mana;
+                this.isPlayer = isPlayer;
+                this.dead = false;
+                this.abilityTimer = 0;
+                this.isStealthed = false;
+                this.isShielded = false;
+
+                const factory = BirdFactory.create(type, skinKey);
+                this.mesh = factory.mesh;
+                this.wings = factory.wings;
+                this.mesh.userData.entity = this;
+                scene.add(this.mesh);
+
+                this.position = new THREE.Vector3(0, 50, 0); 
+                this.rotation = new THREE.Euler(0, 0, 0, 'YXZ');
+                
+                if(!isPlayer) {
+                    const ang = Math.random()*Math.PI*2;
+                    const spawnRad = 80 + Math.random() * 700;
+                    this.position.set(Math.cos(ang)*spawnRad, 100, Math.sin(ang)*spawnRad);
+                    this.rotation.set(0, Math.random() * Math.PI * 2, 0);
+                }
+                this.velocity = new THREE.Vector3();
+            }
+
+            takeDamage(amt) {
+                if(this.dead) return;
+                if(this.isShielded) amt *= 0.2; 
+                this.stats.hp -= amt;
+                if(this.isPlayer) updateHUD();
+                if(this.stats.hp <= 0) this.die();
+            }
+
+            die() {
+                this.dead = true;
+                this.mesh.visible = false;
+                if(!this.isPlayer) {
+                    if (this.lastHitter === player) {
+                        killCount++;
+                        sessionCoins += 20; 
+                        
+                        if(currentGameMode === 'arena') {
+                            arenaSessionStats.kills++;
+                            player.stats.hp = Math.min(player.maxHp, player.stats.hp + 50);
+                            player.stats.mana = Math.min(player.maxMana, player.stats.mana + 50);
+                            showArenaNotif("+50 HP/MANA | +20 PTS");
+                            updateHUD();
+                        }
+
+                        document.getElementById('kill-count').innerText = killCount;
+                        document.getElementById('session-coins').innerText = sessionCoins;
+                    }
+                    updateAliveCount();
+                } else {
+                    endGame(false);
+                }
+            }
+
+            fire(forcedDir = null) {
+                if(this.stats.mana < 15) return;
+                this.stats.mana -= 15;
+                const projGeo = new THREE.SphereGeometry(0.8);
+                const projMat = new THREE.MeshBasicMaterial({color: this.isPlayer ? 0x00ffff : 0xff3300});
+                const mesh = new THREE.Mesh(projGeo, projMat);
+                
+                const muzzleOffset = new THREE.Vector3(0, 0, 1.5).applyEuler(this.rotation);
+                mesh.position.copy(this.mesh.position).add(muzzleOffset);
+                
+                let dir;
+
+                if (this.isPlayer) {
+                    raycaster.setFromCamera(screenCenter, camera);
+                    const targetPoint = new THREE.Vector3();
+                    raycaster.ray.at(500, targetPoint); 
+                    dir = new THREE.Vector3().subVectors(targetPoint, mesh.position).normalize();
+                } else {
+                    if (forcedDir) {
+                        dir = forcedDir.normalize();
+                    } else {
+                        dir = new THREE.Vector3(0,0,1).applyEuler(this.rotation).normalize();
+                    }
+                }
+                
+                let dmg = 35;
+                if (this.level > 1) {
+                    dmg *= (1 + (this.level - 1) * 0.1);
+                }
+
+                projectiles.push({ mesh, dir, owner: this, life: 3, damage: dmg });
+                scene.add(mesh);
+            }
+
+            triggerAbility() {
+                if (this.abilityTimer > 0) return;
+                this.abilityTimer = this.stats.abilityCD;
+                const type = this.stats.abilityType;
+                
+                if (type === 'push') {
+                    const entities = [player, ...bots];
+                    for(let e of entities) {
+                        if (e === this || e.dead) continue;
+                        const d = this.position.distanceTo(e.position);
+                        if (d < 50) {
+                            const pushDir = new THREE.Vector3().subVectors(e.position, this.position).normalize();
+                            e.velocity.addScaledVector(pushDir, 100); 
+                        }
+                    }
+                } else if (type === 'dash') {
+                    const forward = new THREE.Vector3(0,0,1).applyEuler(this.rotation);
+                    this.velocity.addScaledVector(forward, 150);
+                } else if (type === 'stealth') {
+                    this.isStealthed = true;
+                    this.mesh.visible = false; 
+                    setTimeout(() => { this.isStealthed = false; if(!this.dead) this.mesh.visible = true; }, 3000);
+                } else if (type === 'heal') {
+                    this.stats.hp = Math.min(this.maxHp, this.stats.hp + 50);
+                } else if (type === 'shield') {
+                    this.isShielded = true;
+                    const s = new THREE.Mesh(new THREE.SphereGeometry(3), new THREE.MeshBasicMaterial({color:0xff0000, wireframe:true, transparent:true, opacity:0.5}));
+                    this.mesh.add(s);
+                    setTimeout(() => { this.isShielded = false; this.mesh.remove(s); }, 5000);
+                } else if (type === 'teleport') {
+                    const forward = new THREE.Vector3(0,0,1).applyEuler(this.rotation);
+                    this.position.addScaledVector(forward, 80);
+                } else if (type === 'nova') {
+                    const entities = [player, ...bots];
+                    for(let e of entities) {
+                        if (e === this || e.dead) continue;
+                        if (this.position.distanceTo(e.position) < 40) {
+                            e.takeDamage(60);
+                        }
+                    }
+                } else if (type === 'void') {
+                    const entities = [player, ...bots];
+                    for(let e of entities) {
+                        if (e === this || e.dead) continue;
+                        if (this.position.distanceTo(e.position) < 150) {
+                            const pullDir = new THREE.Vector3().subVectors(this.position, e.position).normalize();
+                            e.velocity.addScaledVector(pullDir, 80);
+                            e.takeDamage(20);
+                        }
+                    }
+                }
+            }
+
+            checkNests(dt) {
+                for(let nest of nests) {
+                    const distXZ = new THREE.Vector2(this.position.x - nest.position.x, this.position.z - nest.position.z).length();
+                    const distY = Math.abs(this.position.y - nest.position.y);
+                    if (distXZ < 10 && distY < 15) {
+                        this.stats.hp = Math.min(this.maxHp, this.stats.hp + 20 * dt);
+                        this.stats.mana = Math.min(this.maxMana, this.stats.mana + 30 * dt);
+                        if(this.isPlayer) updateHUD();
+                    }
+                }
+            }
+        }
+
+        class PlayerController extends Entity {
+            constructor(type, skin) {
+                super(type, true, skin);
+                this.cameraPivot = new THREE.Object3D();
+                scene.add(this.cameraPivot);
+                this.pitch = 0; this.yaw = 0;
+                this.flapTimer = 0;
+            }
+
+            update(dt) {
+                if(this.dead) return;
+                
+                if (this.abilityTimer > 0) this.abilityTimer -= dt;
+                if (keys.q && this.abilityTimer <= 0) this.triggerAbility();
+
+                this.mesh.position.copy(this.position);
+                this.mesh.rotation.copy(this.rotation);
+
+                // Mobile Turn Logic (Buttons)
+                if (keys.mobileLeft) this.yaw += 2.0 * dt;
+                if (keys.mobileRight) this.yaw -= 2.0 * dt;
+
+                this.rotation.y = this.yaw; 
+                this.rotation.x = THREE.MathUtils.lerp(this.rotation.x, this.pitch, 5 * dt);
+                
+                // Mouse turn influence (if on desktop)
+                const turnFactor = -Math.min(Math.max(mouseX * 0.5, -1), 1);
+                this.rotation.z = THREE.MathUtils.lerp(this.rotation.z, turnFactor * 0.8, 3 * dt);
+                
+                if (keys.mobileLeft) this.rotation.z = THREE.MathUtils.lerp(this.rotation.z, 0.5, 3 * dt);
+                if (keys.mobileRight) this.rotation.z = THREE.MathUtils.lerp(this.rotation.z, -0.5, 3 * dt);
+
+                this.velocity.y -= 20 * dt;
+                
+    
